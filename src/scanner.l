@@ -242,6 +242,7 @@ static void addType(yyscan_t yyscanner);
 static void setContext(yyscan_t yyscanner);
 static void prependScope(yyscan_t yyscanner);
 static void startCommentBlock(yyscan_t yyscanner,bool);
+static void startLineCommentBlock(yyscan_t yyscanner,bool);
 static void handleCommentBlock(yyscan_t yyscanner,const DString &doc,bool brief);
 static void handleParametersCommentBlocks(yyscan_t yyscanner,ArgumentList &al);
 static bool checkForKnRstyleC(yyscan_t yyscanner);
@@ -3169,7 +3170,7 @@ NONLopt [^\n]*
                                             }
                                             if (yytext[yyleng-3]=='/')
                                             {
-                                              startCommentBlock(yyscanner,true);
+                                              startLineCommentBlock(yyscanner,true);
                                               BEGIN( DocLine );
                                             }
                                             else
@@ -3205,7 +3206,7 @@ NONLopt [^\n]*
                                             }
                                             if (yytext[yyleng-3]=='/')
                                             {
-                                              startCommentBlock(yyscanner,true);
+                                              startLineCommentBlock(yyscanner,true);
                                               BEGIN( DocLine );
                                             }
                                             else
@@ -3239,7 +3240,7 @@ NONLopt [^\n]*
                                             yyextra->docBlockTerm = 0;
                                             if (yytext[yyleng-3]=='/')
                                             {
-                                              startCommentBlock(yyscanner,true);
+                                              startLineCommentBlock(yyscanner,true);
                                               BEGIN( DocLine );
                                             }
                                             else
@@ -3273,7 +3274,7 @@ NONLopt [^\n]*
                                               yyextra->docBlockAutoBrief = false;
                                               yyextra->docBlock.str(std::string());
                                               yyextra->docBlockTerm = 0;
-                                              startCommentBlock(yyscanner,true);
+                                              startLineCommentBlock(yyscanner,true);
                                               BEGIN(DocLine);
                                             }
                                             else
@@ -4484,11 +4485,13 @@ NONLopt [^\n]*
                                           lineCount(yyscanner);
                                         }
 <Sharp>.                                { yyextra->current->type += *yytext ; }
+<FindFields>{B}+                        { lineCount(yyscanner); }
 <FindFields>{ID}                        {
                                           storeClangId(yyscanner,yytext);
                                           yyextra->current->bodyLine = yyextra->yyLineNr;
                                           yyextra->current->bodyColumn = yyextra->yyColNr;
                                           yyextra->current->name     = yytext;
+                                          lineCount(yyscanner);
                                         }
 <FindFields>[({]                        {
                                           // Java enum initializer
@@ -6208,7 +6211,7 @@ NONLopt [^\n]*
                                             yyextra->docBlockTerm = '}';
                                             if (yytext[yyleng-3]=='/')
                                             {
-                                              startCommentBlock(yyscanner,true);
+                                              startLineCommentBlock(yyscanner,true);
                                               BEGIN( DocLine );
                                             }
                                             else
@@ -6227,7 +6230,7 @@ NONLopt [^\n]*
                                           yyextra->docBlockTerm = '}';
                                           if (yytext[yyleng-3]=='/')
                                           {
-                                            startCommentBlock(yyscanner,true);
+                                            startLineCommentBlock(yyscanner,true);
                                             BEGIN( DocLine );
                                           }
                                           else
@@ -7333,10 +7336,8 @@ NONLopt [^\n]*
                                             BEGIN( Comment ) ;
                                           }
                                         }
-<FindMembers,FindFields,MemberSpec,FuncQual,SkipCurly,Operator,ClassVar,ReadExpressionBody,SkipInits,Bases,OldStyleArgs>^{B}+({CPPC}{B}*)?{CCS}"*"/{NCOMM} {
+<FindMembers,FindFields,MemberSpec,FuncQual,SkipCurly,Operator,ClassVar,ReadExpressionBody,SkipInits,Bases,OldStyleArgs>^{B}+/({CPPC}{B}*)?{CCS}[*!] {
                                           lineCount(yyscanner);
-                                          yyextra->yyColNr=1;
-                                          REJECT;
                                         }
 <FindMembers,FindFields,MemberSpec,FuncQual,SkipCurly,ReadExpressionBody,Operator,ClassVar,SkipInits,Bases,OldStyleArgs>({CPPC}{B}*)?{CCS}"*"/{NCOMM} {
                                           yyextra->lastDocContext = YY_START;
@@ -7365,6 +7366,9 @@ NONLopt [^\n]*
                                           startCommentBlock(yyscanner,false);
                                           BEGIN( DocBlock );
                                         }
+<FindMembers,FindFields,MemberSpec,SkipCurly,ReadExpressionBody,FuncQual,Operator,ClassVar,Bases,OldStyleArgs>^{B}+/{CPPC}[/!] {
+                                          lineCount(yyscanner);
+                                        }
 <FindMembers,FindFields,MemberSpec,SkipCurly,ReadExpressionBody,FuncQual,Operator,ClassVar,Bases,OldStyleArgs>{CPPC}"!" {
                                           yyextra->lastDocContext = YY_START;
                                           if (yyextra->current_root->section.isScope())
@@ -7375,11 +7379,7 @@ NONLopt [^\n]*
                                           yyextra->docBlockInBody    = YY_START==SkipCurly || YY_START==ReadExpressionBody;
                                           yyextra->docBlockAutoBrief = false;
 
-                                          DString indent;
-                                          indent.fill(' ',computeIndent(yytext,yyextra->column));
-                                          yyextra->docBlock.str(indent.str());
-
-                                          startCommentBlock(yyscanner,yyextra->current->brief.empty());
+                                          startLineCommentBlock(yyscanner,yyextra->current->brief.empty());
                                           BEGIN( DocLine );
                                         }
 <FindMembers,FindFields,MemberSpec,SkipCurly,ReadExpressionBody,FuncQual,Operator,ClassVar,Bases,OldStyleArgs>{CPPC}"/"/[^/] {
@@ -7391,10 +7391,7 @@ NONLopt [^\n]*
                                           yyextra->docBlockContext   = YY_START;
                                           yyextra->docBlockInBody    = YY_START==SkipCurly || YY_START==ReadExpressionBody;
                                           yyextra->docBlockAutoBrief = false;
-                                          DString indent;
-                                          indent.fill(' ',computeIndent(yytext,yyextra->column));
-                                          yyextra->docBlock.str(indent.str());
-                                          startCommentBlock(yyscanner,yyextra->current->brief.empty());
+                                          startLineCommentBlock(yyscanner,yyextra->current->brief.empty());
                                           BEGIN( DocLine );
                                         }
 <FindMembers>"extern"{BN}*"\""[^\"]+"\""{BN}*("{")?  {
@@ -7587,8 +7584,9 @@ NONLopt [^\n]*
 
  /* ---- Single line comments ------ */
 <DocLine>[^\n]*"\n"[ \t]*{CPPC}[/!][<]?   { // continuation of multiline C++-style comment
-                                           int markerLen = yytext[yyleng-1]=='<' ? 4 : 3;
-                                           yyextra->docBlock << std::string(yytext).substr(0,yyleng-markerLen);
+                                           std::string line(yytext,yyleng);
+                                           // Source indentation and marker width are not Markdown indentation.
+                                           yyextra->docBlock << line.substr(0,line.find('\n')+1) << "   ";
                                            lineCount(yyscanner);
                                         }
 <DocLine>{B}*{CPPC}"/"[/]+{Bopt}/"\n"         { // ignore marker line (see bug700345)
@@ -8604,6 +8602,15 @@ static void newEntry(yyscan_t yyscanner)
     yyextra->tempEntry.reset();
   }
   initEntry(yyscanner);
+}
+
+static void startLineCommentBlock(yyscan_t yyscanner,bool brief)
+{
+  struct yyguts_t *yyg = (struct yyguts_t*)yyscanner;
+  // Use one ///-width baseline for all lines, including trailing comments.
+  // This also keeps tabs after the marker independent of source alignment.
+  yyextra->docBlock.str("   ");
+  startCommentBlock(yyscanner,brief);
 }
 
 static void handleCommentBlock(yyscan_t yyscanner,const DString &doc,bool brief)
